@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,10 +22,29 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build debug APK
+      # GitHub tự nhớ chữ ký debug giữa các lần build (lưu kín, không công khai)
+      # để bản mới cài đè được lên bản cũ.
+      - name: Keep the same signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+
+      - name: Build APK
         run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk fake-call-log.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: fake-call-log-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: fake-call-log.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          name: Bản 1.${{ github.run_number }}
+          make_latest: true
+          files: fake-call-log.apk
