@@ -11,8 +11,10 @@ android {
         applicationId = "com.example.fakecalllog"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // Trên GitHub: mỗi lần build tự tăng số phiên bản để cài đè được
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = run
+        versionName = "1.$run"
     }
 
     buildTypes {
