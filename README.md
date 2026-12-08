@@ -18,8 +18,11 @@ app/src/main/java/.../MainActivity.kt     – logic đọc số cuối + ghi log
 ```
 
 ## Tải APK (không cần Android Studio)
-Mỗi lần đưa code lên GitHub, tab **Actions** của repo sẽ tự build APK.
-Vào Actions → chọn lần chạy mới nhất (dấu ✓ xanh) → kéo xuống phần **Artifacts** → tải `fake-call-log-apk` → giải nén → cài `app-debug.apk` lên điện thoại.
+Mở link này trên điện thoại để tải bản mới nhất rồi cài (cài đè lên bản cũ được, không cần gỡ):
+
+**https://github.com/gatdeptrai/fake-call-log/releases/latest/download/fake-call-log.apk**
+
+Mỗi lần đưa code lên GitHub, tab **Actions** tự build bản mới (2–3 phút) và đăng lên trang **Releases**.
 
 ## Cách chạy bằng Android Studio
 1. Mở thư mục này bằng **Android Studio** (bản Ladybug trở lên), để nó tự tạo Gradle wrapper và sync.
