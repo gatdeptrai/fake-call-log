@@ -3,6 +3,9 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+  # Chạy mỗi tuần để GitHub không xoá chữ ký đã lưu (bị xoá nếu 7 ngày không dùng)
+  schedule:
+    - cron: "0 3 * * 1"
 
 permissions:
   contents: write
@@ -22,26 +25,40 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      # GitHub tự nhớ chữ ký debug giữa các lần build (lưu kín, không công khai)
+      # GitHub tự nhớ chữ ký giữa các lần build (lưu kín, không công khai)
       # để bản mới cài đè được lên bản cũ.
-      - name: Keep the same signing key
+      - name: Restore signing key
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: debug-keystore-v1
+          path: .keystore/debug.keystore
+          key: debug-keystore-v2
+
+      - name: Create signing key (first time only)
+        run: |
+          if [ ! -f .keystore/debug.keystore ]; then
+            mkdir -p .keystore
+            keytool -genkeypair -keystore .keystore/debug.keystore \
+              -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
       - name: Build APK
+        if: github.event_name != 'schedule'
         run: gradle assembleDebug --no-daemon
 
       - name: Rename APK
+        if: github.event_name != 'schedule'
         run: cp app/build/outputs/apk/debug/app-debug.apk fake-call-log.apk
 
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'schedule'
         with:
           name: fake-call-log-apk
           path: fake-call-log.apk
 
       - name: Publish release
+        if: github.event_name != 'schedule'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.${{ github.run_number }}
