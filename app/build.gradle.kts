@@ -17,6 +17,17 @@ android {
         versionName = "1.$run"
     }
 
+    // Dùng chữ ký cố định do GitHub lưu (nếu có) để cài đè được
+    val ks = rootProject.file(".keystore/debug.keystore")
+    if (ks.exists()) {
+        signingConfigs.getByName("debug") {
+            storeFile = ks
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
