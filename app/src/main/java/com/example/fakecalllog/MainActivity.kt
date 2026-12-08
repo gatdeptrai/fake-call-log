@@ -5,19 +5,25 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.ContentValues
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.CallLog
+import android.view.View
 import android.widget.Button
-import android.widget.CheckBox
+import android.widget.CompoundButton
 import android.widget.EditText
-import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.textfield.TextInputLayout
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -26,16 +32,20 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var etNumber: EditText
     private lateinit var tvLastInfo: TextView
-    private lateinit var cbOutgoingOnly: CheckBox
-    private lateinit var rgType: RadioGroup
+    private lateinit var swOutgoingOnly: CompoundButton
+    private lateinit var toggleType: MaterialButtonToggleGroup
     private lateinit var etDurMin: EditText
     private lateinit var etDurMax: EditText
     private lateinit var etCount: EditText
-    private lateinit var btnDateTime: Button
+    private lateinit var tvClock: TextView
+    private lateinit var tvDate: TextView
+    private lateinit var tvMode: TextView
 
     private val calendar: Calendar = Calendar.getInstance()
     private val fmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-    private val fmtSec = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
+    private val fmtClockSec = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    private val fmtClock = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val fmtDate = SimpleDateFormat("EEEE, dd/MM/yyyy", Locale("vi", "VN"))
 
     // true = thời điểm gọi luôn chạy theo đồng hồ hiện tại
     private var followNow = true
@@ -64,28 +74,55 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        setupEdgeToEdge()
 
         etNumber = findViewById(R.id.etNumber)
         tvLastInfo = findViewById(R.id.tvLastInfo)
-        cbOutgoingOnly = findViewById(R.id.cbOutgoingOnly)
-        rgType = findViewById(R.id.rgType)
+        swOutgoingOnly = findViewById(R.id.swOutgoingOnly)
+        toggleType = findViewById(R.id.toggleType)
         etDurMin = findViewById(R.id.etDurMin)
         etDurMax = findViewById(R.id.etDurMax)
         etCount = findViewById(R.id.etCount)
-        btnDateTime = findViewById(R.id.btnDateTime)
+        tvClock = findViewById(R.id.tvClock)
+        tvDate = findViewById(R.id.tvDate)
+        tvMode = findViewById(R.id.tvMode)
 
         updateDateTimeLabel()
-        btnDateTime.setOnClickListener { pickDateTime() }
+        tvClock.setOnClickListener { pickDateTime() }
+        findViewById<Button>(R.id.btnPickTime).setOnClickListener { pickDateTime() }
         findViewById<Button>(R.id.btnNow).setOnClickListener {
             followNow = true
             calendar.timeInMillis = System.currentTimeMillis()
             updateDateTimeLabel()
         }
-        findViewById<Button>(R.id.btnReload).setOnClickListener { withPermission { loadLastNumber() } }
-        cbOutgoingOnly.setOnCheckedChangeListener { _, _ -> withPermission { loadLastNumber() } }
+        findViewById<TextInputLayout>(R.id.tilNumber).setEndIconOnClickListener {
+            withPermission { loadLastNumber() }
+        }
+        swOutgoingOnly.setOnCheckedChangeListener { _, _ -> withPermission { loadLastNumber() } }
         findViewById<Button>(R.id.btnCreate).setOnClickListener { withPermission { createLogs() } }
 
         withPermission { loadLastNumber() }
+    }
+
+    // Phần đầu màu tím tràn lên thanh trạng thái; nút dưới cùng tránh thanh điều hướng
+    private fun setupEdgeToEdge() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.TRANSPARENT
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
+
+        val header = findViewById<View>(R.id.header)
+        val bottomBar = findViewById<View>(R.id.bottomBar)
+        val headerTop = header.paddingTop
+        val bottomPad = bottomBar.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { _, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+            )
+            header.setPadding(header.paddingLeft, headerTop + bars.top, header.paddingRight, header.paddingBottom)
+            bottomBar.setPadding(bottomBar.paddingLeft, bottomBar.paddingTop, bottomBar.paddingRight, bottomPad + bars.bottom)
+            insets
+        }
     }
 
     override fun onPause() {
@@ -114,8 +151,8 @@ class MainActivity : AppCompatActivity() {
     // ---------- Đọc số cuối cùng trong lịch sử ----------
 
     private fun loadLastNumber() {
-        val selection = if (cbOutgoingOnly.isChecked) "${CallLog.Calls.TYPE} = ?" else null
-        val args = if (cbOutgoingOnly.isChecked) arrayOf(CallLog.Calls.OUTGOING_TYPE.toString()) else null
+        val selection = if (swOutgoingOnly.isChecked) "${CallLog.Calls.TYPE} = ?" else null
+        val args = if (swOutgoingOnly.isChecked) arrayOf(CallLog.Calls.OUTGOING_TYPE.toString()) else null
 
         try {
             contentResolver.query(
@@ -137,7 +174,6 @@ class MainActivity : AppCompatActivity() {
                     val date = c.getLong(3)
                     etNumber.setText(number)
                     tvLastInfo.text = buildString {
-                        append("Số cuối: ")
                         if (!name.isNullOrBlank()) append("$name · ")
                         append("${typeLabel(type)} · ${fmt.format(date)}")
                     }
@@ -157,9 +193,9 @@ class MainActivity : AppCompatActivity() {
         if (number.isEmpty()) {
             toast("Chưa có số điện thoại"); return
         }
-        val type = when (rgType.checkedRadioButtonId) {
-            R.id.rbIncoming -> CallLog.Calls.INCOMING_TYPE
-            R.id.rbMissed -> CallLog.Calls.MISSED_TYPE
+        val type = when (toggleType.checkedButtonId) {
+            R.id.btnIncoming -> CallLog.Calls.INCOMING_TYPE
+            R.id.btnMissed -> CallLog.Calls.MISSED_TYPE
             else -> CallLog.Calls.OUTGOING_TYPE
         }
         val a = etDurMin.text.toString().toLongOrNull() ?: 10L
@@ -187,7 +223,7 @@ class MainActivity : AppCompatActivity() {
                 // Log kế tiếp lùi về trước 1 phút + thời lượng để không trùng nhau
                 time -= duration * 1000 + 60_000
             }
-            toast("Đã tạo $ok/$count log cho $number")
+            toast("✅ Đã tạo $ok/$count log cho $number")
         } catch (e: SecurityException) {
             toast("Không ghi được: ${e.message}")
         }
@@ -221,9 +257,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateDateTimeLabel() {
-        btnDateTime.text =
-            if (followNow) "Bây giờ · ${fmtSec.format(calendar.time)}"
-            else fmt.format(calendar.time)
+        val date = calendar.time
+        tvClock.text = if (followNow) fmtClockSec.format(date) else fmtClock.format(date)
+        tvDate.text = fmtDate.format(date).replaceFirstChar { it.uppercase() }
+        tvMode.text = if (followNow) "● Đang chạy theo giờ hiện tại" else "Giờ tự chọn · bấm \"Bây giờ\" để chạy lại"
     }
 
     private fun typeLabel(type: Int) = when (type) {
