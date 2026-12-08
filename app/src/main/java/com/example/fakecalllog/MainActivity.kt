@@ -6,6 +6,8 @@ import android.app.TimePickerDialog
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.CallLog
 import android.widget.Button
 import android.widget.CheckBox
@@ -26,12 +28,27 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvLastInfo: TextView
     private lateinit var cbOutgoingOnly: CheckBox
     private lateinit var rgType: RadioGroup
-    private lateinit var etDuration: EditText
+    private lateinit var etDurMin: EditText
+    private lateinit var etDurMax: EditText
     private lateinit var etCount: EditText
     private lateinit var btnDateTime: Button
 
     private val calendar: Calendar = Calendar.getInstance()
     private val fmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+    private val fmtSec = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
+
+    // true = thời điểm gọi luôn chạy theo đồng hồ hiện tại
+    private var followNow = true
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (followNow) {
+                calendar.timeInMillis = System.currentTimeMillis()
+                updateDateTimeLabel()
+            }
+            handler.postDelayed(this, 1000)
+        }
+    }
 
     private val permissions = arrayOf(
         Manifest.permission.READ_CALL_LOG,
@@ -52,12 +69,18 @@ class MainActivity : AppCompatActivity() {
         tvLastInfo = findViewById(R.id.tvLastInfo)
         cbOutgoingOnly = findViewById(R.id.cbOutgoingOnly)
         rgType = findViewById(R.id.rgType)
-        etDuration = findViewById(R.id.etDuration)
+        etDurMin = findViewById(R.id.etDurMin)
+        etDurMax = findViewById(R.id.etDurMax)
         etCount = findViewById(R.id.etCount)
         btnDateTime = findViewById(R.id.btnDateTime)
 
         updateDateTimeLabel()
         btnDateTime.setOnClickListener { pickDateTime() }
+        findViewById<Button>(R.id.btnNow).setOnClickListener {
+            followNow = true
+            calendar.timeInMillis = System.currentTimeMillis()
+            updateDateTimeLabel()
+        }
         findViewById<Button>(R.id.btnReload).setOnClickListener { withPermission { loadLastNumber() } }
         cbOutgoingOnly.setOnCheckedChangeListener { _, _ -> withPermission { loadLastNumber() } }
         findViewById<Button>(R.id.btnCreate).setOnClickListener { withPermission { createLogs() } }
@@ -65,8 +88,15 @@ class MainActivity : AppCompatActivity() {
         withPermission { loadLastNumber() }
     }
 
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(ticker)
+    }
+
     override fun onResume() {
         super.onResume()
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
         // Mỗi lần quay lại app, tự lấy lại số mới nhất (nếu ô số đang trống)
         if (hasPermission() && etNumber.text.isNullOrBlank()) loadLastNumber()
     }
@@ -132,15 +162,20 @@ class MainActivity : AppCompatActivity() {
             R.id.rbMissed -> CallLog.Calls.MISSED_TYPE
             else -> CallLog.Calls.OUTGOING_TYPE
         }
-        val duration = if (type == CallLog.Calls.MISSED_TYPE) 0L
-        else etDuration.text.toString().toLongOrNull() ?: 0L
+        val a = etDurMin.text.toString().toLongOrNull() ?: 10L
+        val b = etDurMax.text.toString().toLongOrNull() ?: 25L
+        val minDur = minOf(a, b)
+        val maxDur = maxOf(a, b)
         val count = (etCount.text.toString().toIntOrNull() ?: 1).coerceIn(1, 100)
 
+        if (followNow) calendar.timeInMillis = System.currentTimeMillis()
         var ok = 0
+        var time = calendar.timeInMillis
         try {
-            repeat(count) { i ->
-                // Nhiều log: lùi mỗi log 1 phút + thời lượng để không trùng nhau
-                val time = calendar.timeInMillis - i * (duration * 1000 + 60_000)
+            repeat(count) {
+                // Mỗi log có thời lượng ngẫu nhiên trong khoảng đã chọn
+                val duration = if (type == CallLog.Calls.MISSED_TYPE) 0L
+                else (minDur..maxDur).random()
                 val values = ContentValues().apply {
                     put(CallLog.Calls.NUMBER, number)
                     put(CallLog.Calls.TYPE, type)
@@ -149,6 +184,8 @@ class MainActivity : AppCompatActivity() {
                     put(CallLog.Calls.NEW, if (type == CallLog.Calls.MISSED_TYPE) 1 else 0)
                 }
                 if (contentResolver.insert(CallLog.Calls.CONTENT_URI, values) != null) ok++
+                // Log kế tiếp lùi về trước 1 phút + thời lượng để không trùng nhau
+                time -= duration * 1000 + 60_000
             }
             toast("Đã tạo $ok/$count log cho $number")
         } catch (e: SecurityException) {
@@ -168,6 +205,8 @@ class MainActivity : AppCompatActivity() {
                     { _, h, min ->
                         calendar.set(Calendar.HOUR_OF_DAY, h)
                         calendar.set(Calendar.MINUTE, min)
+                        calendar.set(Calendar.SECOND, 0)
+                        followNow = false // tự chọn giờ thì ngừng chạy theo đồng hồ
                         updateDateTimeLabel()
                     },
                     calendar.get(Calendar.HOUR_OF_DAY),
@@ -182,7 +221,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateDateTimeLabel() {
-        btnDateTime.text = fmt.format(calendar.time)
+        btnDateTime.text =
+            if (followNow) "Bây giờ · ${fmtSec.format(calendar.time)}"
+            else fmt.format(calendar.time)
     }
 
     private fun typeLabel(type: Int) = when (type) {
